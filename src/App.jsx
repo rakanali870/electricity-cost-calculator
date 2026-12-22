@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell, ResponsiveContainer, LabelList,
 } from 'recharts'
 import { PRESETS, MODES, MODE_LABELS } from './presets'
 import { cleanWatts, costs, plugPayback, toCsv, wattsFromVoltsAmps } from './calc'
+import { scanLabel } from './scanLabel'
 
 const STORAGE_KEY = 'appliance-calculator-v1'
 const DEFAULT_RATE = 0.16
@@ -253,6 +254,18 @@ function CustomForm({ onAdd }) {
   const [mode, setMode] = useState('typical')
   const [error, setError] = useState('')
 
+  // Uses what the label shows; anything it doesn't show goes back to its starting value
+  const fillFromLabel = (label) => {
+    if (label.name) setName(label.name)
+    if (label.volts || label.amps || label.watts) {
+      setVolts(String(label.volts ?? 120))
+      setAmps(String(label.amps ?? ''))
+      setWatts(String(label.watts ?? ''))
+      setInputType(label.watts || !label.amps ? 'watts' : 'va')
+    }
+    setError('')
+  }
+
   const computedWatts = inputType === 'watts' ? cleanWatts(watts) : wattsFromVoltsAmps(volts, amps)
 
   const submit = (e) => {
@@ -275,6 +288,8 @@ function CustomForm({ onAdd }) {
   return (
     <Card title="Add a custom appliance" subtitle="Check the label on the back or bottom of the device.">
       <form onSubmit={submit} className="space-y-4">
+        <LabelScanner onResult={fillFromLabel} />
+
         <div>
           <label className="mb-1 block text-sm font-medium" htmlFor="c-name">Name</label>
           <input id="c-name" className={inputCls} placeholder="e.g. Aquarium heater" value={name} onChange={(e) => setName(e.target.value)} />
@@ -331,6 +346,62 @@ function CustomForm({ onAdd }) {
         </button>
       </form>
     </Card>
+  )
+}
+
+// Optional shortcut: read the numbers off a photo of the power label
+function LabelScanner({ onResult }) {
+  const fileRef = useRef(null)
+  const requestRef = useRef(null)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState(null) // { ok, text }
+
+  // Drop an unfinished scan if the form goes away (e.g. Reset to Defaults)
+  useEffect(() => () => requestRef.current?.abort(), [])
+
+  const onFile = async (e) => {
+    const file = e.target.files[0]
+    e.target.value = '' // so the same photo can be picked again
+    if (!file) return
+    const request = new AbortController()
+    requestRef.current = request
+    setBusy(true)
+    setStatus(null)
+    try {
+      const label = await scanLabel(file, request.signal)
+      if (request.signal.aborted) return
+      onResult(label)
+      const { volts, amps, watts, note } = label
+      const found = [volts && `${volts} V`, amps && `${amps} A`, watts && `${watts} W`].filter(Boolean).join(', ')
+      setStatus(
+        found
+          ? { ok: true, text: `Found ${found}. Please check it against the label. ${note}` }
+          : { ok: false, text: `No power numbers found. Try a closer, sharper photo. ${note}` }
+      )
+    } catch (err) {
+      if (!request.signal.aborted) setStatus({ ok: false, text: err.message })
+    } finally {
+      if (!request.signal.aborted) setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <input ref={fileRef} type="file" accept="image/*" onChange={onFile} className="hidden" aria-label="Power label photo" />
+      <button type="button" disabled={busy} onClick={() => fileRef.current.click()} className={`${secondaryBtnCls} w-full`}>
+        {busy ? 'Reading label…' : '📷 Scan Power Label Photo'}
+      </button>
+      <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+        Optional. Your photo is sent to Google Gemini to read the numbers.
+      </p>
+      <div aria-live="polite">
+        {status && (
+          <p className={`mt-2 text-sm ${status.ok ? 'text-green-800 dark:text-green-300' : 'text-red-600 dark:text-red-400'}`}>
+            {status.ok ? '✅' : '⚠️'} {status.text}
+          </p>
+        )}
+      </div>
+    </div>
   )
 }
 
