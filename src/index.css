@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+/* Chart colors (light), swapped for dark mode below */
+:root {
+  color-scheme: light dark; /* native controls (dropdowns, spinners) follow the theme */
+  --bar: #2a78d6;      /* normal bars: blue */
+  --hog: #eb6834;      /* biggest energy hog: orange */
+  --grid: #e5e5e2;
+  --axis: #52514e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bar: #3987e5;
+    --hog: #d95926;
+    --grid: #2e2e2c;
+    --axis: #c3c2b7;
+  }
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 antialiased;
+}
